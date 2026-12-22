@@ -1,0 +1,352 @@
+package com.nayoncodex.cineplay
+
+import android.Manifest
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.os.Bundle
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.BaseAdapter
+import android.widget.Button
+import android.widget.EditText
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ListView
+import android.widget.TextView
+import android.widget.Toast
+import kotlin.concurrent.thread
+
+class MainActivity : Activity() {
+
+    private lateinit var prefs: Prefs
+    private var allVideos: List<VideoItem> = emptyList()
+    private var shown: List<VideoItem> = emptyList()
+    private var tab = 0 // 0 all, 1 folders, 2 recent, 3 favorites
+    private var folderFilter: String? = null
+    private var query = ""
+
+    private lateinit var listView: ListView
+    private lateinit var statusText: TextView
+    private lateinit var tabButtons: List<Button>
+    private val thumbCache = mutableMapOf<String, Bitmap?>()
+
+    private val bg = Color.parseColor("#0B0B12")
+    private val card = Color.parseColor("#171724")
+    private val accent = Color.parseColor("#FF3D5A")
+    private val textMain = Color.WHITE
+    private val textDim = Color.parseColor("#9A9AB0")
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        prefs = Prefs(this)
+        buildUi()
+        ensurePermission()
+        UpdateManager.check(this, manual = false)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (hasPermission()) loadLibrary()
+    }
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    private fun rounded(color: Int, radius: Int): GradientDrawable =
+        GradientDrawable().apply { setColor(color); cornerRadius = dp(radius).toFloat() }
+
+    private fun buildUi() {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(bg)
+            setPadding(dp(16), dp(14), dp(16), dp(8))
+        }
+        // Header
+        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val title = TextView(this).apply {
+            text = "🎬 CinePlay"
+            textSize = 26f; setTextColor(textMain); typeface = Typeface.DEFAULT_BOLD
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        header.addView(title)
+        header.addView(smallButton("↻ আপডেট") { UpdateManager.check(this, manual = true) })
+        header.addView(smallButton("ℹ️") {
+            startActivity(Intent(this, AboutActivity::class.java))
+        })
+        root.addView(header)
+
+        val sub = TextView(this).apply {
+            text = "HD Video Player • Hindi / English / Bangla audio select"
+            textSize = 12f; setTextColor(textDim); setPadding(0, dp(2), 0, dp(10))
+        }
+        root.addView(sub)
+
+        // Search + sort
+        val searchRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val search = EditText(this).apply {
+            hint = "🔍 ভিডিও খুঁজুন…"
+            setHintTextColor(textDim); setTextColor(textMain); textSize = 15f
+            background = rounded(card, 14)
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            addTextChangedListener(object : TextWatcher {
+                override fun afterTextChanged(s: Editable?) { query = s?.toString() ?: ""; refresh() }
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            })
+        }
+        searchRow.addView(search)
+        searchRow.addView(smallButton("⇅ Sort") { showSortDialog() })
+        root.addView(searchRow)
+
+        // Tabs
+        val tabs = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(12), 0, dp(8))
+        }
+        val names = listOf("সব ভিডিও", "ফোল্ডার", "সাম্প্রতিক", "★ প্রিয়")
+        tabButtons = names.mapIndexed { i, n ->
+            Button(this).apply {
+                text = n; textSize = 13f; isAllCaps = false
+                layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f).apply {
+                    if (i > 0) leftMargin = dp(6)
+                }
+                setOnClickListener { tab = i; folderFilter = null; refresh() }
+            }.also { tabs.addView(it) }
+        }
+        root.addView(tabs)
+
+        statusText = TextView(this).apply {
+            textSize = 13f; setTextColor(textDim); setPadding(0, 0, 0, dp(6))
+        }
+        root.addView(statusText)
+
+        listView = ListView(this).apply {
+            divider = null; dividerHeight = dp(8)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+            )
+        }
+        root.addView(listView)
+
+        val credit = TextView(this).apply {
+            text = "Made by Nayon Ahamed (NayonCodeX)"
+            textSize = 11f; setTextColor(textDim); gravity = Gravity.CENTER
+            setPadding(0, dp(8), 0, dp(4))
+        }
+        root.addView(credit)
+        setContentView(root)
+    }
+
+    private fun smallButton(label: String, action: () -> Unit): Button = Button(this).apply {
+        text = label; textSize = 13f; isAllCaps = false; setTextColor(textMain)
+        background = rounded(card, 14)
+        layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)
+        ).apply { leftMargin = dp(8) }
+        setOnClickListener { action() }
+    }
+
+    private fun hasPermission(): Boolean {
+        val perm = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_VIDEO
+        else Manifest.permission.READ_EXTERNAL_STORAGE
+        return checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun ensurePermission() {
+        if (hasPermission()) { loadLibrary(); return }
+        val perm = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_VIDEO
+        else Manifest.permission.READ_EXTERNAL_STORAGE
+        requestPermissions(arrayOf(perm), 100)
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int, permissions: Array<out String>, grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (hasPermission()) loadLibrary() else {
+            statusText.text = "⚠️ ভিডিও দেখতে অনুমতি লাগবে। Settings → Apps → CinePlay → Permissions থেকে Video অনুমতি দিন।"
+            listView.adapter = null
+        }
+    }
+
+    private fun loadLibrary() {
+        thread {
+            val videos = Library.loadVideos(this)
+            runOnUiThread { allVideos = videos; refresh() }
+        }
+    }
+
+    private fun currentSort(): Logic.Sort =
+        try { Logic.Sort.valueOf(prefs.sortName) } catch (e: Exception) { Logic.Sort.DATE_NEW }
+
+    private fun showSortDialog() {
+        val labels = arrayOf("নাম (A-Z)", "নতুন আগে", "পুরনো আগে", "বড় ফাইল আগে", "লম্বা ভিডিও আগে")
+        val sorts = Logic.Sort.values()
+        AlertDialog.Builder(this)
+            .setTitle("Sort করুন")
+            .setItems(labels) { _, which ->
+                prefs.sortName = sorts[which].name; refresh()
+            }.show()
+    }
+
+    private fun refresh() {
+        tabButtons.forEachIndexed { i, b ->
+            b.background = rounded(if (i == tab) accent else card, 14)
+            b.setTextColor(textMain)
+        }
+        if (tab == 1 && folderFilter == null) {
+            val folders = allVideos.groupBy { it.folder }
+                .entries.sortedBy { it.key.lowercase() }
+            statusText.text = "📁 ${folders.size}টি ফোল্ডার • মোট ${allVideos.size}টি ভিডিও"
+            listView.adapter = FolderAdapter(folders.map { it.key to it.value.size })
+            listView.setOnItemClickListener { _, _, pos, _ ->
+                folderFilter = folders[pos].key; refresh()
+            }
+            listView.setOnItemLongClickListener(null)
+            return
+        }
+        var base = when (tab) {
+            1 -> allVideos.filter { it.folder == folderFilter }
+            2 -> {
+                val byUri = allVideos.associateBy { it.uriString }
+                prefs.recent().mapNotNull { byUri[it.first] }
+            }
+            3 -> allVideos.filter { prefs.isFavorite(it.uriString) }
+            else -> allVideos
+        }
+        base = Logic.sortVideos(Logic.searchVideos(base, query), currentSort())
+        shown = base
+        statusText.text = when {
+            allVideos.isEmpty() -> "কোনো ভিডিও পাওয়া যায়নি। ফোনে ভিডিও ডাউনলোড করে আবার খুলুন।"
+            tab == 1 -> "📁 $folderFilter • ${shown.size}টি ভিডিও (ফিরতে ফোল্ডার ট্যাব চাপুন)"
+            tab == 2 && shown.isEmpty() -> "এখনো কিছু দেখা হয়নি।"
+            tab == 3 && shown.isEmpty() -> "প্রিয় তালিকা খালি। ভিডিওতে লং-প্রেস করে ★ যোগ করুন।"
+            else -> "${shown.size}টি ভিডিও"
+        }
+        listView.adapter = VideoAdapter(shown)
+        listView.setOnItemClickListener { _, _, pos, _ -> openPlayer(pos) }
+        listView.setOnItemLongClickListener { _, _, pos, _ ->
+            val v = shown[pos]
+            val now = prefs.toggleFavorite(v.uriString)
+            Toast.makeText(
+                this,
+                if (now) "★ প্রিয়তে যোগ হয়েছে" else "প্রিয় থেকে বাদ",
+                Toast.LENGTH_SHORT
+            ).show()
+            if (tab == 3) refresh()
+            true
+        }
+    }
+
+    private fun openPlayer(index: Int) {
+        if (shown.isEmpty()) return
+        val intent = Intent(this, PlayerActivity::class.java).apply {
+            putStringArrayListExtra("uris", ArrayList(shown.map { it.uriString }))
+            putStringArrayListExtra("titles", ArrayList(shown.map { it.title }))
+            putExtra("index", index)
+        }
+        startActivity(intent)
+    }
+
+    inner class FolderAdapter(private val folders: List<Pair<String, Int>>) : BaseAdapter() {
+        override fun getCount() = folders.size
+        override fun getItem(p: Int) = folders[p]
+        override fun getItemId(p: Int) = p.toLong()
+        override fun getView(pos: Int, convert: View?, parent: ViewGroup?): View {
+            val row = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                background = rounded(card, 16)
+                setPadding(dp(16), dp(16), dp(16), dp(16))
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            row.addView(TextView(this@MainActivity).apply {
+                text = "📁"; textSize = 26f
+            })
+            val col = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(14), 0, 0, 0)
+            }
+            col.addView(TextView(this@MainActivity).apply {
+                text = folders[pos].first; textSize = 16f
+                setTextColor(textMain); typeface = Typeface.DEFAULT_BOLD
+            })
+            col.addView(TextView(this@MainActivity).apply {
+                text = "${folders[pos].second}টি ভিডিও"; textSize = 13f; setTextColor(textDim)
+            })
+            row.addView(col)
+            return row
+        }
+    }
+
+    inner class VideoAdapter(private val videos: List<VideoItem>) : BaseAdapter() {
+        override fun getCount() = videos.size
+        override fun getItem(p: Int) = videos[p]
+        override fun getItemId(p: Int) = videos[p].id
+        override fun getView(pos: Int, convert: View?, parent: ViewGroup?): View {
+            val v = videos[pos]
+            val row = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                background = rounded(card, 16)
+                setPadding(dp(10), dp(10), dp(12), dp(10))
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val thumb = ImageView(this@MainActivity).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(104), dp(64))
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                background = rounded(Color.parseColor("#23233A"), 10)
+                setImageResource(android.R.drawable.ic_media_play)
+            }
+            val cached = thumbCache[v.uriString]
+            if (cached != null) thumb.setImageBitmap(cached)
+            else if (!thumbCache.containsKey(v.uriString)) {
+                thread {
+                    val bmp = Library.thumbnail(this@MainActivity, v.uriString)
+                    thumbCache[v.uriString] = bmp
+                    if (bmp != null) runOnUiThread {
+                        if (thumb.tag == v.uriString) thumb.setImageBitmap(bmp)
+                    }
+                }
+            }
+            thumb.tag = v.uriString
+            row.addView(thumb)
+
+            val col = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12), 0, 0, 0)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            col.addView(TextView(this@MainActivity).apply {
+                text = (if (prefs.isFavorite(v.uriString)) "★ " else "") + v.title
+                textSize = 15f; setTextColor(textMain); maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            })
+            val res = Logic.resolutionLabel(v.width, v.height)
+            col.addView(TextView(this@MainActivity).apply {
+                text = listOf(
+                    Logic.formatDuration(v.durationMs),
+                    res,
+                    if (v.width > 0) "${v.width}×${v.height}" else "",
+                    Logic.formatSize(v.size),
+                    v.folder
+                ).filter { it.isNotBlank() }.joinToString(" • ")
+                textSize = 12f; setTextColor(textDim); setPadding(0, dp(4), 0, 0)
+            })
+            val resume = prefs.position(v.uriString)
+            if (resume > 0) col.addView(TextView(this@MainActivity).apply {
+                text = "▶ ${Logic.formatDuration(resume)} থেকে শুরু হবে"
+                textSize = 12f; setTextColor(accent); setPadding(0, dp(3), 0, 0)
+            })
+            row.addView(col)
+            return row
+        }
+    }
+}
