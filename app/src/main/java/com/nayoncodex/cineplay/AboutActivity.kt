@@ -36,7 +36,10 @@ class AboutActivity : Activity() {
             setPadding(0, dp(14), 0, 0)
         })
         col.addView(TextView(this).apply {
-            text = "HD Video Player • v1.1.0"; textSize = 14f; setTextColor(dim)
+            val ver = try {
+                packageManager.getPackageInfo(packageName, 0).versionName ?: ""
+            } catch (e: Exception) { "" }
+            text = "HD Video Player • v$ver"; textSize = 14f; setTextColor(dim)
             gravity = Gravity.CENTER; setPadding(0, dp(4), 0, dp(18))
         })
         col.addView(TextView(this).apply {
