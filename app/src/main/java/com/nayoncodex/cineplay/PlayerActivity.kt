@@ -40,6 +40,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
+import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
@@ -82,6 +83,16 @@ class PlayerActivity : Activity() {
     private var boostWarned = false
     private var brightness = 0.7f
 
+    // Real video size for PiP aspect ratio (updated on every size change).
+    private var videoWidth = 0
+    private var videoHeight = 0
+    private var videoRotation = 0
+
+    // Track dialogs requested before tracks are loaded are queued, not shown empty.
+    private var tracksReady = false
+    private var pendingTrackDialog: String? = null // "audio" or "subtitle"
+    private var loadingTracksDialog: AlertDialog? = null
+
     private val handler = Handler(Looper.getMainLooper())
     private var seeking = false
     private val ticker = object : Runnable {
@@ -102,6 +113,7 @@ class PlayerActivity : Activity() {
         uris = intent.getStringArrayListExtra("uris") ?: emptyList()
         titles = intent.getStringArrayListExtra("titles") ?: emptyList()
         index = intent.getIntExtra("index", 0)
+        if (uris.isEmpty()) handleExternalIntent(intent) // "Open with CinePlay"
         if (uris.isEmpty()) {
             // Reopened from the background-play notification after process death.
             val saved = prefs.playlist()
@@ -121,6 +133,48 @@ class PlayerActivity : Activity() {
         buildUi()
         initPlayer()
         loadVideo(resume = true)
+    }
+
+    /** Single-video playlist from an external VIEW intent (file manager etc.). */
+    private fun handleExternalIntent(intent: Intent?): Boolean {
+        val data = intent?.data ?: return false
+        if (intent.action != Intent.ACTION_VIEW) return false
+        try {
+            if (intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0) {
+                contentResolver.takePersistableUriPermission(
+                    data, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+        } catch (e: Exception) { /* temporary grant still works for this session */ }
+        uris = listOf(data.toString())
+        titles = listOf(displayName(data))
+        index = 0
+        return true
+    }
+
+    private fun displayName(uri: Uri): String {
+        try {
+            contentResolver.query(uri, null, null, null, null)?.use { c ->
+                val i = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (i >= 0 && c.moveToFirst()) {
+                    val name = c.getString(i)
+                    if (!name.isNullOrBlank()) return name
+                }
+            }
+        } catch (e: Exception) { /* fall through to path segment */ }
+        return Logic.titleFromPathSegment(
+            try { Uri.decode(uri.lastPathSegment) } catch (e: Exception) { uri.lastPathSegment }
+        )
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (handleExternalIntent(intent)) {
+            savePosition()
+            externalSubUri = null
+            loadVideo(resume = true)
+        }
     }
 
     // ---------- UI ----------
@@ -292,8 +346,11 @@ class PlayerActivity : Activity() {
                 View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
     }
 
-    private fun showCenter(text: String) {
+    private fun showCenter(text: String, iconRes: Int = 0) {
         centerInfo.text = text
+        centerInfo.setCompoundDrawablesWithIntrinsicBounds(0, iconRes, 0, 0)
+        centerInfo.compoundDrawablePadding = if (iconRes != 0) dp(6) else 0
+        centerInfo.compoundDrawables.getOrNull(1)?.setTint(Color.WHITE)
         centerInfo.visibility = View.VISIBLE
         handler.removeCallbacksAndMessages("center")
         handler.postAtTime({ centerInfo.visibility = View.GONE },
@@ -339,7 +396,28 @@ class PlayerActivity : Activity() {
                     applyVolume(volumePercent, showUi = false, setSystem = false)
                 }
             }
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                videoWidth = videoSize.width
+                videoHeight = videoSize.height
+                videoRotation = videoSize.unappliedRotationDegrees
+                if (isInPictureInPictureMode) {
+                    try { setPictureInPictureParams(pipParams()) } catch (e: Exception) {}
+                }
+            }
+            override fun onTracksChanged(tracks: Tracks) {
+                if (tracks.groups.isEmpty()) return // still loading, not ready yet
+                tracksReady = true
+                loadingTracksDialog?.dismiss()
+                loadingTracksDialog = null
+                when (pendingTrackDialog) {
+                    "audio" -> { pendingTrackDialog = null; showAudioDialog() }
+                    "subtitle" -> { pendingTrackDialog = null; showSubtitleDialog() }
+                }
+            }
             override fun onPlayerError(error: PlaybackException) {
+                pendingTrackDialog = null
+                loadingTracksDialog?.dismiss()
+                loadingTracksDialog = null
                 Toast.makeText(
                     this@PlayerActivity,
                     "এই ভিডিওটি চালানো যায়নি — ফরম্যাট/কোডেক সাপোর্ট নাও থাকতে পারে।",
@@ -351,6 +429,8 @@ class PlayerActivity : Activity() {
 
     private fun loadVideo(resume: Boolean) {
         val pl = player ?: return
+        tracksReady = false
+        videoWidth = 0; videoHeight = 0; videoRotation = 0
         titleText.text = currentTitle()
         prefs.addRecent(currentUri(), currentTitle())
         val itemBuilder = MediaItem.Builder().setUri(Uri.parse(currentUri()))
@@ -454,7 +534,7 @@ class PlayerActivity : Activity() {
         }
         prefs.boostPercent = maxOf(100, volumePercent)
         if (::volumeBtn.isInitialized) volumeBtn.text = "$volumePercent%"
-        if (showUi) showCenter("ভলিউম $volumePercent%")
+        if (showUi) showCenter("ভলিউম $volumePercent%", R.drawable.ic_volume)
     }
 
     private fun showVolumeDialog() {
@@ -508,7 +588,23 @@ class PlayerActivity : Activity() {
         return out
     }
 
+    /** Queue the dialog until tracks load; shows a loading state meanwhile. */
+    private fun queueTrackDialog(kind: String): Boolean {
+        if (tracksReady) return false
+        pendingTrackDialog = kind
+        if (loadingTracksDialog == null) {
+            loadingTracksDialog = AlertDialog.Builder(this)
+                .setTitle(if (kind == "audio") "অডিও ভাষা" else "সাবটাইটেল")
+                .setMessage("ট্র্যাক লোড হচ্ছে… একটু অপেক্ষা করুন")
+                .setNegativeButton("বাতিল") { _, _ -> pendingTrackDialog = null }
+                .setOnCancelListener { pendingTrackDialog = null }
+                .show()
+        }
+        return true
+    }
+
     private fun showAudioDialog() {
+        if (queueTrackDialog("audio")) return
         val options = trackOptions(C.TRACK_TYPE_AUDIO)
         if (options.isEmpty()) {
             Toast.makeText(this, "অডিও ট্র্যাক পাওয়া যায়নি", Toast.LENGTH_SHORT).show(); return
@@ -533,6 +629,7 @@ class PlayerActivity : Activity() {
     }
 
     private fun showSubtitleDialog() {
+        if (queueTrackDialog("subtitle")) return
         val options = trackOptions(C.TRACK_TYPE_TEXT)
         val labels = mutableListOf<String>()
         labels.add(if (!prefs.subtitlesOn) "● সাবটাইটেল বন্ধ" else "○ সাবটাইটেল বন্ধ")
@@ -680,11 +777,15 @@ class PlayerActivity : Activity() {
             }.show()
     }
 
+    private fun pipParams(): PictureInPictureParams {
+        val (w, h) = Logic.pipAspect(videoWidth, videoHeight, videoRotation)
+        return PictureInPictureParams.Builder()
+            .setAspectRatio(Rational(w, h)).build()
+    }
+
     private fun enterPip() {
         try {
-            val params = PictureInPictureParams.Builder()
-                .setAspectRatio(Rational(16, 9)).build()
-            enterPictureInPictureMode(params)
+            enterPictureInPictureMode(pipParams())
         } catch (e: Exception) {
             Toast.makeText(this, "এই ফোনে PiP সাপোর্ট নেই", Toast.LENGTH_SHORT).show()
         }
@@ -777,7 +878,7 @@ class PlayerActivity : Activity() {
                             val lp = window.attributes
                             lp.screenBrightness = brightness
                             window.attributes = lp
-                            showCenter("ব্রাইটনেস ${(brightness * 100).toInt()}%")
+                            showCenter("ব্রাইটনেস ${(brightness * 100).toInt()}%", R.drawable.ic_brightness)
                         }
                         3 -> {
                             val dur = player?.duration ?: 0L

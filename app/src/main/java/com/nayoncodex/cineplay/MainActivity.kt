@@ -45,6 +45,11 @@ class MainActivity : Activity() {
         }
     )
     private var loadingLibrary = false
+    // Single reusable adapters (no scroll reset / rebind storm on refresh).
+    private val folderAdapter = FolderAdapter()
+    private val videoAdapter = VideoAdapter()
+    private val thumbsInFlight: MutableSet<String> =
+        java.util.Collections.synchronizedSet(mutableSetOf())
 
     private val bg = Color.parseColor("#0B0B12")
     private val card = Color.parseColor("#171724")
@@ -242,7 +247,9 @@ class MainActivity : Activity() {
             val folders = allVideos.groupBy { it.folder }
                 .entries.sortedBy { it.key.lowercase() }
             statusText.text = "${folders.size}টি ফোল্ডার • মোট ${allVideos.size}টি ভিডিও"
-            listView.adapter = FolderAdapter(folders.map { it.key to it.value.size })
+            folderAdapter.folders = folders.map { it.key to it.value.size }
+            if (listView.adapter !== folderAdapter) listView.adapter = folderAdapter
+            folderAdapter.notifyDataSetChanged()
             listView.setOnItemClickListener { _, _, pos, _ ->
                 folderFilter = folders[pos].key; refresh()
             }
@@ -267,7 +274,9 @@ class MainActivity : Activity() {
             tab == 3 && shown.isEmpty() -> "প্রিয় তালিকা খালি। ভিডিওতে লং-প্রেস করে প্রিয়তে যোগ করুন।"
             else -> "${shown.size}টি ভিডিও"
         }
-        listView.adapter = VideoAdapter(shown)
+        videoAdapter.videos = shown
+        if (listView.adapter !== videoAdapter) listView.adapter = videoAdapter
+        videoAdapter.notifyDataSetChanged()
         listView.setOnItemClickListener { _, _, pos, _ -> openPlayer(pos) }
         listView.setOnItemLongClickListener { _, _, pos, _ ->
             val v = shown[pos]
@@ -292,105 +301,154 @@ class MainActivity : Activity() {
         startActivity(intent)
     }
 
-    inner class FolderAdapter(private val folders: List<Pair<String, Int>>) : BaseAdapter() {
+    // ViewHolder recycling: rows are reused while scrolling, so a library
+    // with thousands of videos stays smooth and uses little memory.
+    private class FolderHolder(val name: TextView, val count: TextView)
+    private class VideoHolder(
+        val thumb: ImageView, val title: TextView, val meta: TextView,
+        val resume: TextView, val star: ImageView
+    )
+
+    inner class FolderAdapter : BaseAdapter() {
+        var folders: List<Pair<String, Int>> = emptyList()
         override fun getCount() = folders.size
         override fun getItem(p: Int) = folders[p]
         override fun getItemId(p: Int) = p.toLong()
         override fun getView(pos: Int, convert: View?, parent: ViewGroup?): View {
-            val row = LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                background = rounded(card, 16)
-                setPadding(dp(16), dp(16), dp(16), dp(16))
-                gravity = Gravity.CENTER_VERTICAL
+            val row: LinearLayout
+            val holder: FolderHolder
+            if (convert is LinearLayout && convert.tag is FolderHolder) {
+                row = convert; holder = convert.tag as FolderHolder
+            } else {
+                row = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    background = rounded(card, 16)
+                    setPadding(dp(16), dp(16), dp(16), dp(16))
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                row.addView(ImageView(this@MainActivity).apply {
+                    setImageResource(R.drawable.ic_folder)
+                    setColorFilter(accent)
+                    layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
+                    contentDescription = "ফোল্ডার"
+                })
+                val col = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(14), 0, 0, 0)
+                }
+                val name = TextView(this@MainActivity).apply {
+                    textSize = 16f; setTextColor(textMain)
+                    typeface = Typeface.DEFAULT_BOLD
+                }
+                val count = TextView(this@MainActivity).apply {
+                    textSize = 13f; setTextColor(textDim)
+                }
+                col.addView(name); col.addView(count)
+                row.addView(col)
+                holder = FolderHolder(name, count)
+                row.tag = holder
             }
-            row.addView(ImageView(this@MainActivity).apply {
-                setImageResource(R.drawable.ic_folder)
-                setColorFilter(accent)
-                layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
-                contentDescription = "ফোল্ডার"
-            })
-            val col = LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(14), 0, 0, 0)
-            }
-            col.addView(TextView(this@MainActivity).apply {
-                text = folders[pos].first; textSize = 16f
-                setTextColor(textMain); typeface = Typeface.DEFAULT_BOLD
-            })
-            col.addView(TextView(this@MainActivity).apply {
-                text = "${folders[pos].second}টি ভিডিও"; textSize = 13f; setTextColor(textDim)
-            })
-            row.addView(col)
+            holder.name.text = folders[pos].first
+            holder.count.text = "${folders[pos].second}টি ভিডিও"
             return row
         }
     }
 
-    inner class VideoAdapter(private val videos: List<VideoItem>) : BaseAdapter() {
+    inner class VideoAdapter : BaseAdapter() {
+        var videos: List<VideoItem> = emptyList()
         override fun getCount() = videos.size
         override fun getItem(p: Int) = videos[p]
         override fun getItemId(p: Int) = videos[p].id
+        override fun hasStableIds() = true
         override fun getView(pos: Int, convert: View?, parent: ViewGroup?): View {
             val v = videos[pos]
-            val row = LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                background = rounded(card, 16)
-                setPadding(dp(10), dp(10), dp(12), dp(10))
-                gravity = Gravity.CENTER_VERTICAL
+            val row: LinearLayout
+            val holder: VideoHolder
+            if (convert is LinearLayout && convert.tag is VideoHolder) {
+                row = convert; holder = convert.tag as VideoHolder
+            } else {
+                row = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    background = rounded(card, 16)
+                    setPadding(dp(10), dp(10), dp(12), dp(10))
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                val thumb = ImageView(this@MainActivity).apply {
+                    layoutParams = LinearLayout.LayoutParams(dp(104), dp(64))
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    background = rounded(Color.parseColor("#23233A"), 10)
+                }
+                row.addView(thumb)
+                val col = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(12), 0, 0, 0)
+                    layoutParams = LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
+                    )
+                }
+                val title = TextView(this@MainActivity).apply {
+                    textSize = 15f; setTextColor(textMain); maxLines = 2
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                }
+                val meta = TextView(this@MainActivity).apply {
+                    textSize = 12f; setTextColor(textDim); setPadding(0, dp(4), 0, 0)
+                }
+                val resume = TextView(this@MainActivity).apply {
+                    textSize = 12f; setTextColor(accent); setPadding(0, dp(3), 0, 0)
+                }
+                col.addView(title); col.addView(meta); col.addView(resume)
+                row.addView(col)
+                val star = ImageView(this@MainActivity).apply {
+                    setImageResource(R.drawable.ic_star)
+                    setColorFilter(Color.parseColor("#FFB020"))
+                    layoutParams = LinearLayout.LayoutParams(dp(22), dp(22))
+                    contentDescription = "প্রিয়"
+                }
+                row.addView(star)
+                holder = VideoHolder(thumb, title, meta, resume, star)
+                row.tag = holder
             }
-            val thumb = ImageView(this@MainActivity).apply {
-                layoutParams = LinearLayout.LayoutParams(dp(104), dp(64))
-                scaleType = ImageView.ScaleType.CENTER_CROP
-                background = rounded(Color.parseColor("#23233A"), 10)
-                setImageResource(R.drawable.ic_play)
-                setColorFilter(accent)
+            // Bind (recycled rows get fully reset first).
+            holder.title.text = v.title
+            holder.meta.text = listOf(
+                Logic.formatDuration(v.durationMs),
+                Logic.resolutionLabel(v.width, v.height),
+                if (v.width > 0) "${v.width}×${v.height}" else "",
+                Logic.formatSize(v.size),
+                v.folder
+            ).filter { it.isNotBlank() }.joinToString(" • ")
+            val resumePos = prefs.position(v.uriString)
+            holder.resume.visibility = if (resumePos > 0) View.VISIBLE else View.GONE
+            if (resumePos > 0) {
+                holder.resume.text = "${Logic.formatDuration(resumePos)} থেকে শুরু হবে"
             }
+            holder.star.visibility =
+                if (prefs.isFavorite(v.uriString)) View.VISIBLE else View.GONE
+            val thumb = holder.thumb
+            thumb.tag = v.uriString
             val cached = thumbCache[v.uriString]
-            if (cached != null) thumb.setImageBitmap(cached)
-            else if (!thumbCache.containsKey(v.uriString)) {
-                thread {
-                    val bmp = Library.thumbnail(this@MainActivity, v.uriString)
-                    thumbCache[v.uriString] = bmp
-                    if (bmp != null) runOnUiThread {
-                        if (thumb.tag == v.uriString) thumb.setImageBitmap(bmp)
+            if (cached != null) {
+                thumb.clearColorFilter()
+                thumb.setImageBitmap(cached)
+            } else {
+                thumb.setImageResource(R.drawable.ic_play)
+                thumb.setColorFilter(accent)
+                if (!thumbCache.containsKey(v.uriString) &&
+                    thumbsInFlight.add(v.uriString)
+                ) {
+                    thread {
+                        val bmp = Library.thumbnail(this@MainActivity, v.uriString)
+                        thumbCache[v.uriString] = bmp
+                        thumbsInFlight.remove(v.uriString)
+                        if (bmp != null) runOnUiThread {
+                            if (thumb.tag == v.uriString) {
+                                thumb.clearColorFilter()
+                                thumb.setImageBitmap(bmp)
+                            }
+                        }
                     }
                 }
             }
-            thumb.tag = v.uriString
-            row.addView(thumb)
-
-            val col = LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(12), 0, 0, 0)
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            }
-            col.addView(TextView(this@MainActivity).apply {
-                text = v.title
-                textSize = 15f; setTextColor(textMain); maxLines = 2
-                ellipsize = android.text.TextUtils.TruncateAt.END
-            })
-            val res = Logic.resolutionLabel(v.width, v.height)
-            col.addView(TextView(this@MainActivity).apply {
-                text = listOf(
-                    Logic.formatDuration(v.durationMs),
-                    res,
-                    if (v.width > 0) "${v.width}×${v.height}" else "",
-                    Logic.formatSize(v.size),
-                    v.folder
-                ).filter { it.isNotBlank() }.joinToString(" • ")
-                textSize = 12f; setTextColor(textDim); setPadding(0, dp(4), 0, 0)
-            })
-            val resume = prefs.position(v.uriString)
-            if (resume > 0) col.addView(TextView(this@MainActivity).apply {
-                text = "${Logic.formatDuration(resume)} থেকে শুরু হবে"
-                textSize = 12f; setTextColor(accent); setPadding(0, dp(3), 0, 0)
-            })
-            row.addView(col)
-            if (prefs.isFavorite(v.uriString)) row.addView(ImageView(this@MainActivity).apply {
-                setImageResource(R.drawable.ic_star)
-                setColorFilter(Color.parseColor("#FFB020"))
-                layoutParams = LinearLayout.LayoutParams(dp(22), dp(22))
-                contentDescription = "প্রিয়"
-            })
             return row
         }
     }

@@ -118,6 +118,30 @@ object Logic {
 
     fun isNewer(remoteCode: Int, localCode: Int): Boolean = remoteCode > localCode
 
+    /**
+     * PiP aspect ratio (width to height) from the real video size, clamped to
+     * Android's allowed PiP range (about 1:2.39 .. 2.39:1). Rotation 90/270
+     * swaps width/height. Unknown size falls back to 16:9.
+     */
+    fun pipAspect(width: Int, height: Int, rotationDegrees: Int = 0): Pair<Int, Int> {
+        if (width <= 0 || height <= 0) return 16 to 9
+        val swap = rotationDegrees == 90 || rotationDegrees == 270
+        val w = if (swap) height else width
+        val h = if (swap) width else height
+        val ratio = w.toDouble() / h.toDouble()
+        return when {
+            ratio > 2.39 -> 239 to 100
+            ratio < 1.0 / 2.39 -> 100 to 239
+            else -> w to h
+        }
+    }
+
+    /** Display title for an externally opened video URI path segment. */
+    fun titleFromPathSegment(segment: String?): String {
+        val s = segment?.substringAfterLast('/')?.trim().orEmpty()
+        return s.ifBlank { "Video" }
+    }
+
     fun folderName(relativePath: String?, fallback: String): String {
         val p = relativePath?.trim()?.trim('/') ?: return fallback
         if (p.isEmpty()) return fallback
