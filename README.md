@@ -27,18 +27,19 @@
 - 📁 **Video library** — all videos, folders, search, sort (name / date / size / duration), thumbnails, duration, resolution (720p / 1080p / 4K) and file size
 - ▶️ **Resume playback** — continues exactly where you stopped, per video
 - 🕘 **Recently played** and ★ **favorites** (long-press a video)
-- 🖼️ **Picture-in-Picture** — keep watching in a small window
+- 🖼️ **Picture-in-Picture** — keep watching in a small window, sized to the real video aspect (portrait videos stay portrait)
+- 📂 **Open with CinePlay** — open any video straight from your file manager or gallery (v1.2.0)
 - 🎵 **Background play** — audio keeps playing with a notification when you leave the app
 - 🔒 **Screen lock**, ⏩ **speed control 0.5x–2x**, ⛶ **Fit / Fill / Crop** aspect modes
 - ⏮️⏭️ **Previous / next** video in the same list
 - 🔄 **Auto-update check** — CinePlay tells you when a new version is released on GitHub and downloads it for you (final Install tap is yours, as Android requires)
-- 🌙 **Dark premium cinema design** with modern vector icons throughout (v1.1.1), light and fast on any phone
+- 🌙 **Dark premium cinema design** with modern vector icons throughout (v1.2.0), smooth scrolling even with a huge library, light and fast on any phone
 
 > **Honest note:** language switching works when the video file itself contains multiple audio/subtitle tracks (common in dual-audio movie files). A single-language video cannot be converted to another language by any player.
 
 ## 📲 Install
 
-1. Download `cineplay-v1.0.0.apk` from the [latest release](https://github.com/NayonCodeX/cineplay/releases/latest)
+1. Download `cineplay-v1.2.0.apk` from the [latest release](https://github.com/NayonCodeX/cineplay/releases/latest)
 2. Open the APK and tap **Install** (allow "Install unknown apps" for your browser/file manager if Android asks)
 3. Open CinePlay, allow the **Video** permission, and your videos appear automatically
 
