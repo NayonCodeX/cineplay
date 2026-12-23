@@ -32,7 +32,7 @@
 - 🔒 **Screen lock**, ⏩ **speed control 0.5x–2x**, ⛶ **Fit / Fill / Crop** aspect modes
 - ⏮️⏭️ **Previous / next** video in the same list
 - 🔄 **Auto-update check** — CinePlay tells you when a new version is released on GitHub and downloads it for you (final Install tap is yours, as Android requires)
-- 🌙 **Dark premium cinema design** with modern vector icons throughout (v1.1.0), light and fast on any phone
+- 🌙 **Dark premium cinema design** with modern vector icons throughout (v1.1.1), light and fast on any phone
 
 > **Honest note:** language switching works when the video file itself contains multiple audio/subtitle tracks (common in dual-audio movie files). A single-language video cannot be converted to another language by any player.
 
