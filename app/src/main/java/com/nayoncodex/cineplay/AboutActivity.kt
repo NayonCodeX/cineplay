@@ -31,12 +31,12 @@ class AboutActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(dp(110), dp(110))
         })
         col.addView(TextView(this).apply {
-            text = "🎬 CinePlay"; textSize = 30f; setTextColor(Color.WHITE)
+            text = "CinePlay"; textSize = 30f; setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
             setPadding(0, dp(14), 0, 0)
         })
         col.addView(TextView(this).apply {
-            text = "HD Video Player • v1.0.0"; textSize = 14f; setTextColor(dim)
+            text = "HD Video Player • v1.1.0"; textSize = 14f; setTextColor(dim)
             gravity = Gravity.CENTER; setPadding(0, dp(4), 0, dp(18))
         })
         col.addView(TextView(this).apply {
@@ -67,7 +67,7 @@ class AboutActivity : Activity() {
         }
         col.addView(linkButton("GitHub — NayonCodeX", "https://github.com/NayonCodeX"))
         col.addView(linkButton("Facebook — Nayon Ahamed", "https://www.facebook.com/NayonAhamedOfficial"))
-        col.addView(linkButton("↻ আপডেট চেক করুন", "").apply {
+        col.addView(linkButton("আপডেট চেক করুন", "").apply {
             setOnClickListener { UpdateManager.check(this@AboutActivity, manual = true) }
         })
         setContentView(ScrollView(this).apply { setBackgroundColor(bg); addView(col) })

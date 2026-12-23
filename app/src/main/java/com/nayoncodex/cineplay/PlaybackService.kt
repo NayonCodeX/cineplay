@@ -34,7 +34,7 @@ class PlaybackService : Service() {
         val builder = if (Build.VERSION.SDK_INT >= 26)
             Notification.Builder(this, channelId) else @Suppress("DEPRECATION") Notification.Builder(this)
         val notif = builder
-            .setContentTitle("🎬 CinePlay চলছে")
+            .setContentTitle("CinePlay চলছে")
             .setContentText(title)
             .setSmallIcon(android.R.drawable.ic_media_play)
             .setContentIntent(open)

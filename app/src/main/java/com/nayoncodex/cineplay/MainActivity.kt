@@ -73,13 +73,16 @@ class MainActivity : Activity() {
         // Header
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val title = TextView(this).apply {
-            text = "🎬 CinePlay"
+            text = "CinePlay"
+            setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_movie, 0, 0, 0)
+            compoundDrawablePadding = dp(10)
+            compoundDrawables[0]?.setTint(accent)
             textSize = 26f; setTextColor(textMain); typeface = Typeface.DEFAULT_BOLD
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         header.addView(title)
-        header.addView(smallButton("↻ আপডেট") { UpdateManager.check(this, manual = true) })
-        header.addView(smallButton("ℹ️") {
+        header.addView(smallButton("আপডেট", R.drawable.ic_refresh) { UpdateManager.check(this, manual = true) })
+        header.addView(smallButton("", R.drawable.ic_info) {
             startActivity(Intent(this, AboutActivity::class.java))
         })
         root.addView(header)
@@ -93,7 +96,10 @@ class MainActivity : Activity() {
         // Search + sort
         val searchRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val search = EditText(this).apply {
-            hint = "🔍 ভিডিও খুঁজুন…"
+            hint = "ভিডিও খুঁজুন…"
+            setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_search, 0, 0, 0)
+            compoundDrawablePadding = dp(10)
+            compoundDrawables[0]?.setTint(textDim)
             setHintTextColor(textDim); setTextColor(textMain); textSize = 15f
             background = rounded(card, 14)
             setPadding(dp(14), dp(10), dp(14), dp(10))
@@ -105,18 +111,22 @@ class MainActivity : Activity() {
             })
         }
         searchRow.addView(search)
-        searchRow.addView(smallButton("⇅ Sort") { showSortDialog() })
+        searchRow.addView(smallButton("Sort", R.drawable.ic_sort) { showSortDialog() })
         root.addView(searchRow)
 
         // Tabs
         val tabs = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(12), 0, dp(8))
         }
-        val names = listOf("সব ভিডিও", "ফোল্ডার", "সাম্প্রতিক", "★ প্রিয়")
+        val names = listOf("সব ভিডিও", "ফোল্ডার", "সাম্প্রতিক", "প্রিয়")
+        val tabIcons = listOf(R.drawable.ic_movie, R.drawable.ic_folder, R.drawable.ic_history, R.drawable.ic_star)
         tabButtons = names.mapIndexed { i, n ->
             Button(this).apply {
                 text = n; textSize = 13f; isAllCaps = false
-                layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f).apply {
+                setCompoundDrawablesWithIntrinsicBounds(0, tabIcons[i], 0, 0)
+                compoundDrawablePadding = dp(2)
+                contentDescription = n
+                layoutParams = LinearLayout.LayoutParams(0, dp(58), 1f).apply {
                     if (i > 0) leftMargin = dp(6)
                 }
                 setOnClickListener { tab = i; folderFilter = null; refresh() }
@@ -146,8 +156,11 @@ class MainActivity : Activity() {
         setContentView(root)
     }
 
-    private fun smallButton(label: String, action: () -> Unit): Button = Button(this).apply {
+    private fun smallButton(label: String, iconRes: Int, action: () -> Unit): Button = Button(this).apply {
         text = label; textSize = 13f; isAllCaps = false; setTextColor(textMain)
+        setCompoundDrawablesWithIntrinsicBounds(iconRes, 0, 0, 0)
+        compoundDrawablePadding = dp(6)
+        contentDescription = if (label.isBlank()) "About" else label
         background = rounded(card, 14)
         layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)
@@ -173,7 +186,7 @@ class MainActivity : Activity() {
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (hasPermission()) loadLibrary() else {
-            statusText.text = "⚠️ ভিডিও দেখতে অনুমতি লাগবে। Settings → Apps → CinePlay → Permissions থেকে Video অনুমতি দিন।"
+            statusText.text = "ভিডিও দেখতে অনুমতি লাগবে। Settings → Apps → CinePlay → Permissions থেকে Video অনুমতি দিন।"
             listView.adapter = null
         }
     }
@@ -206,7 +219,7 @@ class MainActivity : Activity() {
         if (tab == 1 && folderFilter == null) {
             val folders = allVideos.groupBy { it.folder }
                 .entries.sortedBy { it.key.lowercase() }
-            statusText.text = "📁 ${folders.size}টি ফোল্ডার • মোট ${allVideos.size}টি ভিডিও"
+            statusText.text = "${folders.size}টি ফোল্ডার • মোট ${allVideos.size}টি ভিডিও"
             listView.adapter = FolderAdapter(folders.map { it.key to it.value.size })
             listView.setOnItemClickListener { _, _, pos, _ ->
                 folderFilter = folders[pos].key; refresh()
@@ -227,9 +240,9 @@ class MainActivity : Activity() {
         shown = base
         statusText.text = when {
             allVideos.isEmpty() -> "কোনো ভিডিও পাওয়া যায়নি। ফোনে ভিডিও ডাউনলোড করে আবার খুলুন।"
-            tab == 1 -> "📁 $folderFilter • ${shown.size}টি ভিডিও (ফিরতে ফোল্ডার ট্যাব চাপুন)"
+            tab == 1 -> "$folderFilter • ${shown.size}টি ভিডিও (ফিরতে ফোল্ডার ট্যাব চাপুন)"
             tab == 2 && shown.isEmpty() -> "এখনো কিছু দেখা হয়নি।"
-            tab == 3 && shown.isEmpty() -> "প্রিয় তালিকা খালি। ভিডিওতে লং-প্রেস করে ★ যোগ করুন।"
+            tab == 3 && shown.isEmpty() -> "প্রিয় তালিকা খালি। ভিডিওতে লং-প্রেস করে প্রিয়তে যোগ করুন।"
             else -> "${shown.size}টি ভিডিও"
         }
         listView.adapter = VideoAdapter(shown)
@@ -239,7 +252,7 @@ class MainActivity : Activity() {
             val now = prefs.toggleFavorite(v.uriString)
             Toast.makeText(
                 this,
-                if (now) "★ প্রিয়তে যোগ হয়েছে" else "প্রিয় থেকে বাদ",
+                if (now) "প্রিয়তে যোগ হয়েছে" else "প্রিয় থেকে বাদ",
                 Toast.LENGTH_SHORT
             ).show()
             if (tab == 3) refresh()
@@ -268,8 +281,11 @@ class MainActivity : Activity() {
                 setPadding(dp(16), dp(16), dp(16), dp(16))
                 gravity = Gravity.CENTER_VERTICAL
             }
-            row.addView(TextView(this@MainActivity).apply {
-                text = "📁"; textSize = 26f
+            row.addView(ImageView(this@MainActivity).apply {
+                setImageResource(R.drawable.ic_folder)
+                setColorFilter(accent)
+                layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
+                contentDescription = "ফোল্ডার"
             })
             val col = LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.VERTICAL
@@ -303,7 +319,8 @@ class MainActivity : Activity() {
                 layoutParams = LinearLayout.LayoutParams(dp(104), dp(64))
                 scaleType = ImageView.ScaleType.CENTER_CROP
                 background = rounded(Color.parseColor("#23233A"), 10)
-                setImageResource(android.R.drawable.ic_media_play)
+                setImageResource(R.drawable.ic_play)
+                setColorFilter(accent)
             }
             val cached = thumbCache[v.uriString]
             if (cached != null) thumb.setImageBitmap(cached)
@@ -325,7 +342,7 @@ class MainActivity : Activity() {
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             }
             col.addView(TextView(this@MainActivity).apply {
-                text = (if (prefs.isFavorite(v.uriString)) "★ " else "") + v.title
+                text = v.title
                 textSize = 15f; setTextColor(textMain); maxLines = 2
                 ellipsize = android.text.TextUtils.TruncateAt.END
             })
@@ -342,10 +359,16 @@ class MainActivity : Activity() {
             })
             val resume = prefs.position(v.uriString)
             if (resume > 0) col.addView(TextView(this@MainActivity).apply {
-                text = "▶ ${Logic.formatDuration(resume)} থেকে শুরু হবে"
+                text = "${Logic.formatDuration(resume)} থেকে শুরু হবে"
                 textSize = 12f; setTextColor(accent); setPadding(0, dp(3), 0, 0)
             })
             row.addView(col)
+            if (prefs.isFavorite(v.uriString)) row.addView(ImageView(this@MainActivity).apply {
+                setImageResource(R.drawable.ic_star)
+                setColorFilter(Color.parseColor("#FFB020"))
+                layoutParams = LinearLayout.LayoutParams(dp(22), dp(22))
+                contentDescription = "প্রিয়"
+            })
             return row
         }
     }

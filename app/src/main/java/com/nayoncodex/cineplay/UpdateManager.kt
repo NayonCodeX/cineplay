@@ -44,7 +44,7 @@ object UpdateManager {
                     if (Logic.isNewer(remoteCode, localCode) && apkUrl.startsWith("https://")) {
                         showUpdateDialog(activity, remoteName, notes, apkUrl)
                     } else if (manual) {
-                        Toast.makeText(activity, "আপনি সর্বশেষ ভার্সনেই আছেন ✅", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(activity, "আপনি সর্বশেষ ভার্সনেই আছেন", Toast.LENGTH_SHORT).show()
                     }
                 }
             } catch (e: Exception) {
@@ -58,7 +58,7 @@ object UpdateManager {
     private fun showUpdateDialog(activity: Activity, version: String, notes: String, apkUrl: String) {
         if (activity.isFinishing) return
         AlertDialog.Builder(activity)
-            .setTitle("🎬 CinePlay আপডেট আছে — v$version")
+            .setTitle("CinePlay আপডেট আছে — v$version")
             .setMessage(notes.ifBlank { "নতুন ভার্সন এসেছে। ডাউনলোড করবেন?" })
             .setPositiveButton("ডাউনলোড") { _, _ -> download(activity, apkUrl) }
             .setNegativeButton("পরে", null)

@@ -25,6 +25,7 @@ import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.ImageButton
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.SeekBar
@@ -54,9 +55,9 @@ class PlayerActivity : Activity() {
     private lateinit var titleText: TextView
     private lateinit var timeText: TextView
     private lateinit var seekBar: SeekBar
-    private lateinit var playBtn: Button
+    private lateinit var playBtn: ImageButton
     private lateinit var centerInfo: TextView
-    private lateinit var lockBtn: Button
+    private lateinit var lockBtn: ImageButton
     private lateinit var volumeBtn: Button
 
     private var uris: List<String> = emptyList()
@@ -108,8 +109,26 @@ class PlayerActivity : Activity() {
     }
 
     // ---------- UI ----------
-    private fun ctlButton(label: String, action: () -> Unit): Button = Button(this).apply {
-        text = label; textSize = 15f; isAllCaps = false; setTextColor(Color.WHITE)
+    private fun iconButton(iconRes: Int, desc: String, action: () -> Unit): ImageButton =
+        ImageButton(this).apply {
+            setImageResource(iconRes); setColorFilter(Color.WHITE)
+            contentDescription = desc
+            scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = GradientDrawable().apply {
+                setColor(Color.argb(140, 20, 20, 32)); cornerRadius = dp(14).toFloat()
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(56), dp(48)).apply {
+                leftMargin = dp(4); rightMargin = dp(4)
+            }
+            setOnClickListener { if (!locked) action() }
+        }
+
+    private fun ctlButton(label: String, iconRes: Int, action: () -> Unit): Button = Button(this).apply {
+        text = label; textSize = 14f; isAllCaps = false; setTextColor(Color.WHITE)
+        setCompoundDrawablesWithIntrinsicBounds(iconRes, 0, 0, 0)
+        compoundDrawablePadding = dp(6)
+        contentDescription = label
         background = GradientDrawable().apply {
             setColor(Color.argb(140, 20, 20, 32)); cornerRadius = dp(14).toFloat()
         }
@@ -166,7 +185,7 @@ class PlayerActivity : Activity() {
         }
         // Top row: back, title, lock
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        top.addView(ctlButton("⬅") { finish() })
+        top.addView(iconButton(R.drawable.ic_back, "পেছনে") { finish() })
         titleText = TextView(this).apply {
             textSize = 16f; setTextColor(Color.WHITE); maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
@@ -175,14 +194,18 @@ class PlayerActivity : Activity() {
             setPadding(dp(8), 0, dp(8), 0)
         }
         top.addView(titleText)
-        lockBtn = Button(this).apply {
-            text = "🔓"; textSize = 16f; setTextColor(Color.WHITE)
+        lockBtn = ImageButton(this).apply {
+            setImageResource(R.drawable.ic_lock_open); setColorFilter(Color.WHITE)
+            contentDescription = "স্ক্রিন লক"
+            scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
+            setPadding(dp(14), dp(12), dp(14), dp(12))
             background = GradientDrawable().apply {
                 setColor(Color.argb(140, 20, 20, 32)); cornerRadius = dp(14).toFloat()
             }
-            layoutParams = LinearLayout.LayoutParams(dp(52), dp(46))
+            layoutParams = LinearLayout.LayoutParams(dp(56), dp(48))
             setOnClickListener { toggleLock() }
         }
+        top.addView(iconButton(R.drawable.ic_pip, "পিকচার-ইন-পিকচার") { enterPip() })
         top.addView(lockBtn)
         controls.addView(top)
 
@@ -219,12 +242,12 @@ class PlayerActivity : Activity() {
         val transport = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
         }
-        transport.addView(ctlButton("⏮") { playAt(index - 1) })
-        transport.addView(ctlButton("⏪ 10") { seekBy(-10_000) })
-        playBtn = ctlButton("⏸") { togglePlay() }
+        transport.addView(iconButton(R.drawable.ic_prev, "আগের ভিডিও") { playAt(index - 1) })
+        transport.addView(ctlButton("10", R.drawable.ic_rewind) { seekBy(-10_000) })
+        playBtn = iconButton(R.drawable.ic_pause, "প্লে / পজ") { togglePlay() }
         transport.addView(playBtn)
-        transport.addView(ctlButton("10 ⏩") { seekBy(10_000) })
-        transport.addView(ctlButton("⏭") { playAt(index + 1) })
+        transport.addView(ctlButton("10", R.drawable.ic_forward) { seekBy(10_000) })
+        transport.addView(iconButton(R.drawable.ic_next, "পরের ভিডিও") { playAt(index + 1) })
         controls.addView(transport)
 
         // Options row
@@ -232,13 +255,13 @@ class PlayerActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
             setPadding(0, dp(6), 0, 0)
         }
-        options.addView(ctlButton("🎧 Audio") { showAudioDialog() })
-        options.addView(ctlButton("💬 Subtitle") { showSubtitleDialog() })
-        volumeBtn = ctlButton("🔊 ${volumePercent}%") { showVolumeDialog() }
+        options.addView(ctlButton("Audio", R.drawable.ic_audio) { showAudioDialog() })
+        options.addView(ctlButton("Subtitle", R.drawable.ic_subtitle) { showSubtitleDialog() })
+        volumeBtn = ctlButton("${volumePercent}%", R.drawable.ic_volume) { showVolumeDialog() }
         options.addView(volumeBtn)
-        options.addView(ctlButton("⏩ Speed") { showSpeedDialog() })
-        options.addView(ctlButton("⛶") { cycleResize() })
-        options.addView(ctlButton("⋮") { showMoreDialog() })
+        options.addView(ctlButton("Speed", R.drawable.ic_speed) { showSpeedDialog() })
+        options.addView(iconButton(R.drawable.ic_aspect, "স্ক্রিন সাইজ") { cycleResize() })
+        options.addView(iconButton(R.drawable.ic_more, "আরো অপশন") { showMoreDialog() })
         controls.addView(options)
 
         root.addView(controls)
@@ -270,10 +293,10 @@ class PlayerActivity : Activity() {
 
     private fun toggleLock() {
         locked = !locked
-        lockBtn.text = if (locked) "🔒" else "🔓"
+        lockBtn.setImageResource(if (locked) R.drawable.ic_lock else R.drawable.ic_lock_open)
         Toast.makeText(
             this,
-            if (locked) "স্ক্রিন লক — খুলতে 🔒 চাপুন" else "লক খুলেছে",
+            if (locked) "স্ক্রিন লক — খুলতে লক আইকন চাপুন" else "লক খুলেছে",
             Toast.LENGTH_SHORT
         ).show()
         if (locked) setControlsVisible(false)
@@ -291,11 +314,11 @@ class PlayerActivity : Activity() {
         pl.trackSelectionParameters = builder.build()
         pl.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
-                playBtn.text = if (pl.isPlaying) "⏸" else "▶"
+                playBtn.setImageResource(if (pl.isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
                 if (state == Player.STATE_ENDED) playAt(index + 1)
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                playBtn.text = if (isPlaying) "⏸" else "▶"
+                playBtn.setImageResource(if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
             }
             override fun onPlayerError(error: PlaybackException) {
                 Toast.makeText(
@@ -356,7 +379,7 @@ class PlayerActivity : Activity() {
         val pl = player ?: return
         val target = (pl.currentPosition + deltaMs).coerceIn(0, maxOf(0, pl.duration))
         pl.seekTo(target)
-        showCenter(if (deltaMs > 0) "⏩ +10s" else "⏪ −10s")
+        showCenter(if (deltaMs > 0) "+10s" else "−10s")
     }
 
     private fun updateProgress() {
@@ -391,7 +414,7 @@ class PlayerActivity : Activity() {
                     boostWarned = true
                     Toast.makeText(
                         this,
-                        "⚠️ ১০০%-এর বেশি ভলিউমে শব্দ বিকৃত (distortion) হতে পারে",
+                        "১০০%-এর বেশি ভলিউমে শব্দ বিকৃত (distortion) হতে পারে",
                         Toast.LENGTH_SHORT
                     ).show()
                 }
@@ -402,8 +425,8 @@ class PlayerActivity : Activity() {
             // Some devices reject the effect; system volume still applies.
         }
         prefs.boostPercent = maxOf(100, volumePercent)
-        if (::volumeBtn.isInitialized) volumeBtn.text = "🔊 $volumePercent%"
-        if (showUi) showCenter("🔊 $volumePercent%")
+        if (::volumeBtn.isInitialized) volumeBtn.text = "$volumePercent%"
+        if (showUi) showCenter("ভলিউম $volumePercent%")
     }
 
     private fun showVolumeDialog() {
@@ -426,7 +449,7 @@ class PlayerActivity : Activity() {
             override fun onStartTrackingTouch(sb: SeekBar?) {}
             override fun onStopTrackingTouch(sb: SeekBar?) {}
         })
-        AlertDialog.Builder(this).setTitle("🔊 ভলিউম (0–200%)")
+        AlertDialog.Builder(this).setTitle("ভলিউম (0–200%)")
             .setView(box).setPositiveButton("ঠিক আছে", null).show()
     }
 
@@ -466,7 +489,7 @@ class PlayerActivity : Activity() {
             (if (it.selected) "● " else "○ ") + it.label
         }.toTypedArray()
         AlertDialog.Builder(this)
-            .setTitle("🎧 অডিও ভাষা সিলেক্ট করুন")
+            .setTitle("অডিও ভাষা সিলেক্ট করুন")
             .setItems(labels) { _, which ->
                 val opt = options[which]
                 val pl = player ?: return@setItems
@@ -477,7 +500,7 @@ class PlayerActivity : Activity() {
                     .apply { opt.language?.let { setPreferredAudioLanguage(it) } }
                     .build()
                 opt.language?.let { prefs.preferredAudioLang = it }
-                Toast.makeText(this, "🎧 ${opt.label}", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, opt.label, Toast.LENGTH_SHORT).show()
             }.show()
     }
 
@@ -486,9 +509,9 @@ class PlayerActivity : Activity() {
         val labels = mutableListOf<String>()
         labels.add(if (!prefs.subtitlesOn) "● সাবটাইটেল বন্ধ" else "○ সাবটাইটেল বন্ধ")
         options.forEach { labels.add((if (it.selected && prefs.subtitlesOn) "● " else "○ ") + it.label) }
-        labels.add("📂 নিজের সাবটাইটেল ফাইল (.srt/.vtt)…")
+        labels.add("নিজের সাবটাইটেল ফাইল (.srt/.vtt)…")
         AlertDialog.Builder(this)
-            .setTitle("💬 সাবটাইটেল সিলেক্ট করুন")
+            .setTitle("সাবটাইটেল সিলেক্ট করুন")
             .setItems(labels.toTypedArray()) { _, which ->
                 val pl = player ?: return@setItems
                 when {
@@ -563,17 +586,17 @@ class PlayerActivity : Activity() {
             .build()
         loadVideo(resume = false)
         pl.seekTo(pos)
-        Toast.makeText(this, "💬 সাবটাইটেল যোগ হয়েছে: $name", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "সাবটাইটেল যোগ হয়েছে: $name", Toast.LENGTH_SHORT).show()
     }
 
     // ---------- More options ----------
     private fun showSpeedDialog() {
         val speeds = floatArrayOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
         val labels = speeds.map { "${it}x" }.toTypedArray()
-        AlertDialog.Builder(this).setTitle("⏩ প্লেব্যাক স্পিড")
+        AlertDialog.Builder(this).setTitle("প্লেব্যাক স্পিড")
             .setItems(labels) { _, which ->
                 player?.setPlaybackSpeed(speeds[which])
-                showCenter("⏩ ${speeds[which]}x")
+                showCenter("${speeds[which]}x")
             }.show()
     }
 
@@ -581,16 +604,16 @@ class PlayerActivity : Activity() {
         resizeModeIdx = (resizeModeIdx + 1) % resizeModes.size
         playerView.resizeMode = resizeModes[resizeModeIdx]
         playerView.scaleX = 1f; playerView.scaleY = 1f
-        showCenter("⛶ ${resizeNames[resizeModeIdx]}")
+        showCenter(resizeNames[resizeModeIdx])
     }
 
     private fun showMoreDialog() {
         val fav = prefs.isFavorite(currentUri())
         val items = arrayOf(
-            if (fav) "★ প্রিয় থেকে বাদ" else "☆ প্রিয়তে যোগ",
-            if (prefs.backgroundPlay) "🔊 ব্যাকগ্রাউন্ড প্লে: চালু" else "🔇 ব্যাকগ্রাউন্ড প্লে: বন্ধ",
-            "🖼 পিকচার-ইন-পিকচার (PiP)",
-            "ℹ️ About CinePlay"
+            if (fav) "প্রিয় থেকে বাদ" else "প্রিয়তে যোগ",
+            if (prefs.backgroundPlay) "ব্যাকগ্রাউন্ড প্লে: চালু" else "ব্যাকগ্রাউন্ড প্লে: বন্ধ",
+            "পিকচার-ইন-পিকচার (PiP)",
+            "About CinePlay"
         )
         AlertDialog.Builder(this).setTitle("আরো অপশন")
             .setItems(items) { _, which ->
@@ -599,7 +622,7 @@ class PlayerActivity : Activity() {
                         val now = prefs.toggleFavorite(currentUri())
                         Toast.makeText(
                             this,
-                            if (now) "★ প্রিয়তে যোগ হয়েছে" else "প্রিয় থেকে বাদ",
+                            if (now) "প্রিয়তে যোগ হয়েছে" else "প্রিয় থেকে বাদ",
                             Toast.LENGTH_SHORT
                         ).show()
                     }
@@ -686,7 +709,7 @@ class PlayerActivity : Activity() {
                     when {
                         e.x < w * 0.35f -> seekBy(-10_000)
                         e.x > w * 0.65f -> seekBy(10_000)
-                        else -> { togglePlay(); showCenter(if (player?.isPlaying == true) "▶" else "⏸") }
+                        else -> { togglePlay(); showCenter(if (player?.isPlaying == true) "প্লে" else "পজ") }
                     }
                     return true
                 }
@@ -724,7 +747,7 @@ class PlayerActivity : Activity() {
                             val lp = window.attributes
                             lp.screenBrightness = brightness
                             window.attributes = lp
-                            showCenter("☀️ ${(brightness * 100).toInt()}%")
+                            showCenter("ব্রাইটনেস ${(brightness * 100).toInt()}%")
                         }
                         3 -> {
                             val dur = player?.duration ?: 0L
@@ -733,7 +756,7 @@ class PlayerActivity : Activity() {
                                 seekTarget = (startPos + deltaMs).coerceIn(0, dur)
                                 val diff = (seekTarget - startPos) / 1000
                                 showCenter(
-                                    "${if (diff >= 0) "⏩ +" else "⏪ "}${diff}s\n" +
+                                    "${if (diff >= 0) "+" else ""}${diff}s\n" +
                                         "${Logic.formatDuration(seekTarget)} / ${Logic.formatDuration(dur)}"
                                 )
                             }
