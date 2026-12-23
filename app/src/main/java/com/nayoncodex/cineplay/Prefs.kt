@@ -39,6 +39,7 @@ class Prefs(context: Context) {
         val e = sp.edit()
         if (durationMs > 0 && posMs > durationMs - 10_000) e.remove("pos_$uri")
         else if (posMs > 5_000) e.putLong("pos_$uri", posMs)
+        else e.remove("pos_$uri") // restarted from beginning: drop stale resume
         e.apply()
     }
 
@@ -58,6 +59,24 @@ class Prefs(context: Context) {
             val p = it.split("\t", limit = 2)
             if (p.size == 2) p[0] to p[1] else null
         }
+    }
+
+    /** Last playlist, so the background-play notification can reopen the player
+     *  even if Android killed the process meanwhile. */
+    fun savePlaylist(uris: List<String>, titles: List<String>, index: Int) {
+        sp.edit()
+            .putString("pl_uris", uris.joinToString("\n"))
+            .putString("pl_titles", titles.joinToString("\n") { it.replace("\n", " ") })
+            .putInt("pl_index", index)
+            .apply()
+    }
+
+    fun playlist(): Triple<List<String>, List<String>, Int>? {
+        val u = sp.getString("pl_uris", "") ?: ""
+        if (u.isEmpty()) return null
+        val uris = u.split("\n")
+        val titles = (sp.getString("pl_titles", "") ?: "").split("\n")
+        return Triple(uris, titles, sp.getInt("pl_index", 0))
     }
 
     fun toggleFavorite(uri: String): Boolean {

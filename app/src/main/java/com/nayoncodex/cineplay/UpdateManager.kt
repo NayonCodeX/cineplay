@@ -26,13 +26,14 @@ object UpdateManager {
         val prefs = Prefs(activity)
         val now = System.currentTimeMillis()
         if (!manual && now - prefs.lastUpdateCheck < 6 * 3600_000L) return
-        prefs.lastUpdateCheck = now
         thread {
             try {
                 val conn = URL(VERSION_URL).openConnection() as HttpURLConnection
                 conn.connectTimeout = 8000; conn.readTimeout = 8000
                 conn.setRequestProperty("User-Agent", "CinePlay")
+                if (conn.responseCode != 200) throw Exception("HTTP " + conn.responseCode)
                 val text = conn.inputStream.bufferedReader().use { it.readText() }
+                prefs.lastUpdateCheck = now // only a successful check starts the throttle
                 val json = JSONObject(text)
                 val remoteCode = json.optInt("versionCode", 0)
                 val remoteName = json.optString("versionName", "")
@@ -41,7 +42,10 @@ object UpdateManager {
                 val localCode = activity.packageManager
                     .getPackageInfo(activity.packageName, 0).versionCodeCompat()
                 activity.runOnUiThread {
-                    if (Logic.isNewer(remoteCode, localCode) && apkUrl.startsWith("https://")) {
+                    if (activity.isDestroyed || activity.isFinishing) return@runOnUiThread
+                    if (Logic.isNewer(remoteCode, localCode) &&
+                        apkUrl.startsWith("https://github.com/NayonCodeX/cineplay/")
+                    ) {
                         showUpdateDialog(activity, remoteName, notes, apkUrl)
                     } else if (manual) {
                         Toast.makeText(activity, "আপনি সর্বশেষ ভার্সনেই আছেন", Toast.LENGTH_SHORT).show()
@@ -56,7 +60,7 @@ object UpdateManager {
     }
 
     private fun showUpdateDialog(activity: Activity, version: String, notes: String, apkUrl: String) {
-        if (activity.isFinishing) return
+        if (activity.isFinishing || activity.isDestroyed) return
         AlertDialog.Builder(activity)
             .setTitle("CinePlay আপডেট আছে — v$version")
             .setMessage(notes.ifBlank { "নতুন ভার্সন এসেছে। ডাউনলোড করবেন?" })
@@ -78,7 +82,9 @@ object UpdateManager {
                     file.outputStream().use { input.copyTo(it) }
                 }
                 if (file.length() < 100_000) throw Exception("file too small")
-                activity.runOnUiThread { promptInstall(activity, file) }
+                activity.runOnUiThread {
+                    if (!activity.isDestroyed && !activity.isFinishing) promptInstall(activity, file)
+                }
             } catch (e: Exception) {
                 activity.runOnUiThread {
                     Toast.makeText(activity, "ডাউনলোড ব্যর্থ — আবার চেষ্টা করুন", Toast.LENGTH_LONG).show()

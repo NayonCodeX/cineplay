@@ -38,7 +38,13 @@ class MainActivity : Activity() {
     private lateinit var listView: ListView
     private lateinit var statusText: TextView
     private lateinit var tabButtons: List<Button>
-    private val thumbCache = mutableMapOf<String, Bitmap?>()
+    // Bounded + synchronized: thumbnails load on background threads.
+    private val thumbCache: MutableMap<String, Bitmap?> = java.util.Collections.synchronizedMap(
+        object : LinkedHashMap<String, Bitmap?>(64, 0.75f, true) {
+            override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Bitmap?>?) = size > 80
+        }
+    )
+    private var loadingLibrary = false
 
     private val bg = Color.parseColor("#0B0B12")
     private val card = Color.parseColor("#171724")
@@ -169,6 +175,10 @@ class MainActivity : Activity() {
     }
 
     private fun hasPermission(): Boolean {
+        if (Build.VERSION.SDK_INT >= 34 &&
+            checkSelfPermission(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) ==
+            PackageManager.PERMISSION_GRANTED
+        ) return true // Android 14 partial access: selected videos are readable
         val perm = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_VIDEO
         else Manifest.permission.READ_EXTERNAL_STORAGE
         return checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED
@@ -176,9 +186,15 @@ class MainActivity : Activity() {
 
     private fun ensurePermission() {
         if (hasPermission()) { loadLibrary(); return }
-        val perm = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_VIDEO
-        else Manifest.permission.READ_EXTERNAL_STORAGE
-        requestPermissions(arrayOf(perm), 100)
+        val perms = when {
+            Build.VERSION.SDK_INT >= 34 -> arrayOf(
+                Manifest.permission.READ_MEDIA_VIDEO,
+                Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+            )
+            Build.VERSION.SDK_INT >= 33 -> arrayOf(Manifest.permission.READ_MEDIA_VIDEO)
+            else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
+        requestPermissions(perms, 100)
     }
 
     override fun onRequestPermissionsResult(
@@ -192,9 +208,15 @@ class MainActivity : Activity() {
     }
 
     private fun loadLibrary() {
+        if (loadingLibrary) return
+        loadingLibrary = true
         thread {
             val videos = Library.loadVideos(this)
-            runOnUiThread { allVideos = videos; refresh() }
+            runOnUiThread {
+                loadingLibrary = false
+                if (isDestroyed || isFinishing) return@runOnUiThread
+                allVideos = videos; refresh()
+            }
         }
     }
 

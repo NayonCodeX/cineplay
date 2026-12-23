@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 
@@ -41,7 +42,11 @@ class PlaybackService : Service() {
             .setOngoing(true)
             .build()
         try {
-            startForeground(42, notif)
+            if (Build.VERSION.SDK_INT >= 29) {
+                startForeground(42, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+            } else {
+                startForeground(42, notif)
+            }
         } catch (e: Exception) {
             stopSelf()
         }

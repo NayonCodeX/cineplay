@@ -78,6 +78,7 @@ class PlayerActivity : Activity() {
     // Volume 0..200 (%): 0-100 system volume, 100-200 LoudnessEnhancer boost.
     private var volumePercent = 100
     private var loudness: LoudnessEnhancer? = null
+    private var loudnessSession = 0
     private var boostWarned = false
     private var brightness = 0.7f
 
@@ -100,9 +101,23 @@ class PlayerActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         uris = intent.getStringArrayListExtra("uris") ?: emptyList()
         titles = intent.getStringArrayListExtra("titles") ?: emptyList()
-        index = intent.getIntExtra("index", 0).coerceIn(0, maxOf(0, uris.lastIndex))
+        index = intent.getIntExtra("index", 0)
+        if (uris.isEmpty()) {
+            // Reopened from the background-play notification after process death.
+            val saved = prefs.playlist()
+            if (saved != null) {
+                uris = saved.first; titles = saved.second; index = saved.third
+            }
+        }
+        index = index.coerceIn(0, maxOf(0, uris.lastIndex))
         if (uris.isEmpty()) { finish(); return }
-        volumePercent = prefs.boostPercent
+        // Start from the phone's real volume; only a saved boost (>100) overrides.
+        val am = getSystemService(AudioManager::class.java)
+        val sysPct = if (am != null) {
+            val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+            if (max > 0) am.getStreamVolume(AudioManager.STREAM_MUSIC) * 100 / max else 100
+        } else 100
+        volumePercent = if (prefs.boostPercent > 100) prefs.boostPercent else sysPct
         buildUi()
         initPlayer()
         loadVideo(resume = true)
@@ -293,6 +308,7 @@ class PlayerActivity : Activity() {
 
     private fun toggleLock() {
         locked = !locked
+        seekBar.isEnabled = !locked
         lockBtn.setImageResource(if (locked) R.drawable.ic_lock else R.drawable.ic_lock_open)
         Toast.makeText(
             this,
@@ -319,6 +335,9 @@ class PlayerActivity : Activity() {
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 playBtn.setImageResource(if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
+                if (isPlaying && volumePercent > 100) {
+                    applyVolume(volumePercent, showUi = false, setSystem = false)
+                }
             }
             override fun onPlayerError(error: PlaybackException) {
                 Toast.makeText(
@@ -351,7 +370,8 @@ class PlayerActivity : Activity() {
         val pos = if (resume) prefs.position(currentUri()) else 0L
         if (pos > 0) pl.seekTo(pos)
         pl.playWhenReady = true
-        applyVolume(volumePercent, showUi = false)
+        prefs.savePlaylist(uris, titles, index)
+        applyVolume(volumePercent, showUi = false, setSystem = false)
     }
 
     private fun savePosition() {
@@ -372,7 +392,11 @@ class PlayerActivity : Activity() {
 
     private fun togglePlay() {
         val pl = player ?: return
-        if (pl.isPlaying) pl.pause() else pl.play()
+        when {
+            pl.isPlaying -> pl.pause()
+            pl.playbackState == Player.STATE_ENDED -> { pl.seekTo(0); pl.play() }
+            else -> pl.play()
+        }
     }
 
     private fun seekBy(deltaMs: Long) {
@@ -392,10 +416,10 @@ class PlayerActivity : Activity() {
     }
 
     // ---------- Volume 0..200% ----------
-    private fun applyVolume(percent: Int, showUi: Boolean = true) {
+    private fun applyVolume(percent: Int, showUi: Boolean = true, setSystem: Boolean = true) {
         volumePercent = percent.coerceIn(0, 200)
         val am = getSystemService(AudioManager::class.java)
-        if (am != null) {
+        if (am != null && setSystem) {
             val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
             val sysPct = minOf(volumePercent, 100)
             am.setStreamVolume(
@@ -407,7 +431,11 @@ class PlayerActivity : Activity() {
         val sessionId = player?.audioSessionId ?: 0
         try {
             if (volumePercent > 100 && sessionId != 0) {
-                if (loudness == null) loudness = LoudnessEnhancer(sessionId)
+                if (loudness == null || loudnessSession != sessionId) {
+                    try { loudness?.release() } catch (e: Exception) {}
+                    loudness = LoudnessEnhancer(sessionId)
+                    loudnessSession = sessionId
+                }
                 loudness?.setTargetGain(Logic.boostGainMb(volumePercent))
                 loudness?.enabled = true
                 if (!boostWarned) {
@@ -584,8 +612,10 @@ class PlayerActivity : Activity() {
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
             .clearOverridesOfType(C.TRACK_TYPE_TEXT)
             .build()
+        val wasPlaying = pl.isPlaying
         loadVideo(resume = false)
         pl.seekTo(pos)
+        pl.playWhenReady = wasPlaying
         Toast.makeText(this, "সাবটাইটেল যোগ হয়েছে: $name", Toast.LENGTH_SHORT).show()
     }
 
@@ -673,7 +703,7 @@ class PlayerActivity : Activity() {
         newConfig: android.content.res.Configuration
     ) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
-        setControlsVisible(!isInPictureInPictureMode)
+        setControlsVisible(!isInPictureInPictureMode && !locked)
     }
 
     // ---------- Gestures ----------
@@ -776,6 +806,7 @@ class PlayerActivity : Activity() {
     override fun onStart() {
         super.onStart()
         try { stopService(Intent(this, PlaybackService::class.java)) } catch (e: Exception) {}
+        handler.removeCallbacks(ticker)
         handler.post(ticker)
     }
 
