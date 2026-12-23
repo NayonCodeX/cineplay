@@ -37,10 +37,20 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <activity android:name=".PlayerActivity" android:exported="false"
+        <activity android:name=".PlayerActivity" android:exported="true"
             android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout"
             android:supportsPictureInPicture="true"
-            android:launchMode="singleTop" />
+            android:launchMode="singleTop">
+            <!-- "Open with CinePlay" from file managers / gallery apps -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="video/*" />
+            </intent-filter>
+        </activity>
         <activity android:name=".AboutActivity" android:exported="false"
             android:screenOrientation="portrait" />
         <service android:name=".PlaybackService" android:exported="false"
