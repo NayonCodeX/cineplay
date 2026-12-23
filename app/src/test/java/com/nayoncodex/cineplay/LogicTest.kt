@@ -88,6 +88,21 @@ class LogicTest {
         assertFalse(Logic.isNewer(1, 2))
     }
 
+    @Test fun pipAspectRatio() {
+        assertEquals(1920 to 1080, Logic.pipAspect(1920, 1080))
+        assertEquals(1080 to 1920, Logic.pipAspect(1080, 1920)) // portrait kept
+        assertEquals(1080 to 1920, Logic.pipAspect(1920, 1080, 90)) // rotated
+        assertEquals(239 to 100, Logic.pipAspect(4000, 1000)) // clamped wide
+        assertEquals(100 to 239, Logic.pipAspect(500, 2000)) // clamped tall
+        assertEquals(16 to 9, Logic.pipAspect(0, 0)) // unknown fallback
+    }
+
+    @Test fun externalTitle() {
+        assertEquals("movie.mp4", Logic.titleFromPathSegment("Download/movie.mp4"))
+        assertEquals("Video", Logic.titleFromPathSegment(""))
+        assertEquals("Video", Logic.titleFromPathSegment(null))
+    }
+
     @Test fun folderNames() {
         assertEquals("Download", Logic.folderName("Download/", "Internal"))
         assertEquals("Movies", Logic.folderName("DCIM/Movies", "Internal"))
